@@ -1,0 +1,14 @@
+export function createOrderStore({url,key,fetcher=fetch}){
+ async function request(path,method='GET',body){
+ if(!key)throw Error('Order store not configured');
+ const response=await fetcher(url+'/rest/v1/'+path,{method,headers:{apikey:key,...(key.startsWith('eyJ')?{Authorization:'Bearer '+key}:{}),'Content-Type':'application/json',Prefer:'return=representation'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(10000)});
+ if(!response.ok)throw Error('Order store unavailable');
+ return response.json();
+ }
+ return {
+ async pending(id,items,total){if(!/^cs_test_/.test(id))throw Error('Test sessions only');return request('orders','POST',{stripe_session_id:id,items,total_cents:total,status:'pending'})},
+ async paid(id,total){const filter='orders?stripe_session_id=eq.'+encodeURIComponent(id);const rows=await request(filter);if(rows.length!==1)throw Error('Order missing');if(rows[0].status==='pending')await request(filter+'&status=eq.pending','PATCH',{status:'paid',total_cents:total})},
+ async discount(code){if(typeof code!=='string'||! /^[A-Z0-9_-]{1,40}$/.test(code.toUpperCase()))throw Error('Invalid discount');const rows=await request('discounts?select=percent&active=eq.true&code=eq.'+encodeURIComponent(code.toUpperCase()));if(rows.length!==1||!Number.isInteger(rows[0].percent)||rows[0].percent<1||rows[0].percent>90)throw Error('Invalid discount');return rows[0].percent}
+ };
+}
+export function discountedPrice(cents,percent=0){if(!Number.isSafeInteger(cents)||cents<1||!Number.isInteger(percent)||percent<0||percent>90)throw Error('Invalid price');return Math.max(1,Math.round(cents*(100-percent)/100))}
