@@ -9,6 +9,7 @@ http.createServer(async(req,res)=>{
 const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data))};
 try{
 if(req.method==='GET'&&files[new URL(req.url,'http://localhost').pathname]){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(await readFile(new URL(files[new URL(req.url,'http://localhost').pathname],import.meta.url)))}
+if(req.method==='GET'&&req.url==='/health')return json(200,{ok:true});
 if(req.method==='GET'&&req.url==='/api/catalog'){try{return json(200,await catalog())}catch{return json(503,{error:'Catalog unavailable'})}}
 if(req.method==='POST'&&req.url==='/api/checkout'){
 if(!key.startsWith('sk_test_'))return json(503,{error:'Test checkout not configured'});
