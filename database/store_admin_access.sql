@@ -1,0 +1,18 @@
+create table public.store_admins (user_id uuid primary key references auth.users(id) on delete cascade);
+alter table public.store_admins enable row level security;
+revoke all on public.store_admins from anon, authenticated;
+grant select on public.store_admins to authenticated;
+create policy admin_self on public.store_admins for select to authenticated using (user_id = (select auth.uid()));
+grant select on public.products,public.variants,public.reviews to anon,authenticated;
+grant select on public.orders,public.discounts to authenticated;
+grant update(name,price_cents,active) on public.products to authenticated;
+grant update(percent,active) on public.discounts to authenticated;
+grant update(approved) on public.reviews to authenticated;
+create policy admin_read on public.products for select to authenticated using (exists(select 1 from public.store_admins where user_id=(select auth.uid())));
+create policy admin_read on public.variants for select to authenticated using (exists(select 1 from public.store_admins where user_id=(select auth.uid())));
+create policy admin_read on public.orders for select to authenticated using (exists(select 1 from public.store_admins where user_id=(select auth.uid())));
+create policy admin_read on public.discounts for select to authenticated using (exists(select 1 from public.store_admins where user_id=(select auth.uid())));
+create policy admin_read on public.reviews for select to authenticated using (exists(select 1 from public.store_admins where user_id=(select auth.uid())));
+create policy admin_update on public.products for update to authenticated using (exists(select 1 from public.store_admins where user_id=(select auth.uid()))) with check (exists(select 1 from public.store_admins where user_id=(select auth.uid())));
+create policy admin_update on public.discounts for update to authenticated using (exists(select 1 from public.store_admins where user_id=(select auth.uid()))) with check (exists(select 1 from public.store_admins where user_id=(select auth.uid())));
+create policy admin_update on public.reviews for update to authenticated using (exists(select 1 from public.store_admins where user_id=(select auth.uid()))) with check (exists(select 1 from public.store_admins where user_id=(select auth.uid())));
