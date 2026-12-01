@@ -1,0 +1,18 @@
+begin;
+create table public.products(id text primary key, name text not null, category text not null, price_cents integer not null check(price_cents>0), active boolean not null default false, image_url text);
+create table public.variants(id uuid primary key default gen_random_uuid(), product_id text not null references public.products(id), size text not null, color text not null, printify_variant_id text, unique(product_id,size,color));
+create table public.orders(id uuid primary key default gen_random_uuid(), created_at timestamptz not null default now(), stripe_session_id text unique, total_cents integer not null check(total_cents>=0), status text not null default 'pending' check(status in ('pending','paid','fulfilled','cancelled')), items jsonb not null);
+create table public.discounts(code text primary key, percent integer not null check(percent between 1 and 90), active boolean not null default false);
+create table public.reviews(id uuid primary key default gen_random_uuid(), product_id text not null references public.products(id), display_name text not null, rating integer not null check(rating between 1 and 5), body text not null check(length(body)<=2000), approved boolean not null default false, created_at timestamptz default now());
+alter table public.products enable row level security; revoke all on public.products from anon, authenticated; grant select,insert,update,delete on public.products to service_role;
+alter table public.variants enable row level security; revoke all on public.variants from anon, authenticated; grant select,insert,update,delete on public.variants to service_role;
+alter table public.orders enable row level security; revoke all on public.orders from anon, authenticated; grant select,insert,update,delete on public.orders to service_role;
+alter table public.discounts enable row level security; revoke all on public.discounts from anon, authenticated; grant select,insert,update,delete on public.discounts to service_role;
+alter table public.reviews enable row level security; revoke all on public.reviews from anon, authenticated; grant select,insert,update,delete on public.reviews to service_role;
+grant select on public.products,public.variants,public.reviews to anon,authenticated;
+create policy catalog_read on public.products for select to anon,authenticated using(active);
+create policy variant_read on public.variants for select to anon,authenticated using(exists(select 1 from public.products p where p.id=product_id and p.active));
+create policy review_read on public.reviews for select to anon,authenticated using(approved and exists(select 1 from public.products p where p.id=product_id and p.active));
+insert into public.products(id,name,category,price_cents) values ('tee-demo','Graphic Tee','Tees',2499),('hoodie-demo','Streetwear Hoodie','Hoodies',4999);
+insert into public.discounts values ('GRUNGE10',10,false);
+commit;
