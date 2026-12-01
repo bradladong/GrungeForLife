@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import {verifyStripeEvent,paidTestSession} from '../webhook.mjs';
+import {discountedPrice,createOrderStore} from '../orders.mjs';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+test('discount rounding and bounds',()=>{assert.equal(discountedPrice(2499,20),1999);assert.equal(discountedPrice(1,90),1);assert.throws(()=>discountedPrice(100,91))});
+test('signed webhook rejects tampering and stale timestamps',()=>{const raw=Buffer.from('{}'),t=1700000000,secret='fixture';const h='t='+t+',v1='+createHmac('sha256',secret).update(t+'.').update(raw).digest('hex');assert.deepEqual(verifyStripeEvent(raw,h,secret,t*1000),{});assert.throws(()=>verifyStripeEvent(Buffer.from('[]'),h,secret,t*1000));assert.throws(()=>verifyStripeEvent(raw,h,secret,(t+301)*1000))});
+test('only paid store test sessions accepted',()=>{const event={livemode:false,type:'checkout.session.completed',data:{object:{id:'cs_test_fixture',currency:'usd',amount_total:2000,payment_status:'paid',metadata:{store:'grungeforlife'}}}};assert.deepEqual(paidTestSession(event),{id:'cs_test_fixture',total_cents:2000});assert.equal(paidTestSession({...event,livemode:true}),null);event.data.object.payment_status='unpaid';assert.equal(paidTestSession(event),null)});
+test('order transition is idempotent',async()=>{let status='pending',writes=0;const store=createOrderStore({url:'https://example.invalid',key:'fixture',fetcher:async(url,opts)=>{if(opts.method==='PATCH'){status='paid';writes++}return {ok:true,json:async()=>[{status}]}}});await store.paid('cs_test_fixture',100);await store.paid('cs_test_fixture',100);assert.equal(writes,1)});
+for(const file of ['index.html','admin.html'])test(file+' inline scripts parse',async()=>{const html=await readFile(new URL('../'+file,import.meta.url),'utf8');for(const match of html.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(match[1])});
