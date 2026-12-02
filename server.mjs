@@ -4,7 +4,7 @@ import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 const db='https://ozckyqjnrhcbarbpdsgu.supabase.co', publicKey="sb_publishable__bVqhEnjijpxjXc-BkJjiQ_XSfAFw8D";
 async function catalog(){const r=await fetch(db+'/rest/v1/products?select=id,name,price_cents,category,image_url,variants(id,size,color)&active=eq.true',{headers:{apikey:publicKey},signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('Catalog unavailable');return await r.json()}
-const files={'/':'index.html','/index.html':'index.html','/admin.html':'admin.html','/policies.html':'policies.html'};
+const files={'/':'index.html','/index.html':'index.html','/admin.html':'admin.html','/policies.html':'policies.html','/order-confirmation.html':'order-confirmation.html'};
 const key=process.env.STRIPE_TEST_SECRET_KEY||'';
 const signing=process.env.STRIPE_WEBHOOK_SECRET||'';
 const dbKey=process.env.SUPABASE_SECRET_KEY||'';
@@ -20,6 +20,12 @@ const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;
 let paid;try{paid=paidTestSession(verifyStripeEvent(Buffer.concat(chunks),req.headers['stripe-signature'],signing))}catch{return json(400,{error:'Invalid event'})}
 try{if(paid)await orders.paid(paid.id,paid.total_cents);return json(200,{received:true})}catch{return json(503,{error:'Retry later'})}
 }
+if(req.method==='GET'&&new URL(req.url,'http://localhost').pathname==='/api/order-confirmation'){
+const id=new URL(req.url,'http://localhost').searchParams.get('session_id')||'';
+if(!/^cs_test_[A-Za-z0-9]{10,200}$/.test(id))return json(400,{error:'Invalid session'});
+if(!key.startsWith('sk_test_'))return json(503,{error:'Checkout unavailable'});
+try{const r=await fetch('https://api.stripe.com/v1/checkout/sessions/'+encodeURIComponent(id),{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(10000)});const d=await r.json();if(!r.ok||d.metadata?.store!=='grungeforlife'||d.livemode!==false||d.id!==id)return json(404,{error:'Order unavailable'});if(d.payment_status!=='paid'||d.status!=='complete'||!Number.isSafeInteger(d.amount_total)||d.currency!=='usd')return json(200,{paid:false});return json(200,{paid:true,reference:id.slice(-12),total_cents:d.amount_total})}catch{return json(503,{error:'Verification unavailable'})}
+}
 if(req.method==='GET'&&req.url==='/health')return json(200,{ok:true});
 if(req.method==='GET'&&req.url==='/api/catalog'){try{return json(200,await catalog())}catch{return json(503,{error:'Catalog unavailable'})}}
 if(req.method==='POST'&&req.url==='/api/checkout'){
@@ -28,9 +34,9 @@ let body='';for await(const chunk of req){body+=chunk;if(body.length>16000)retur
 const {items,discount}=JSON.parse(body);if(!Array.isArray(items)||!items.length||items.length>20)return json(400,{error:'Invalid cart'});
 let products;try{products=await catalog()}catch{return json(503,{error:'Catalog unavailable'})}
 let percent=0;if(discount){try{percent=await orders.discount(discount)}catch{return json(400,{error:'Discount unavailable'})}}let total=0;const snapshot=[];
-const form=new URLSearchParams({mode:'payment','metadata[store]':'grungeforlife',success_url:origin+'/?test=success',cancel_url:origin+'/?test=cancel','shipping_address_collection[allowed_countries][0]':'US','automatic_tax[enabled]':'true'});
+const form=new URLSearchParams({mode:'payment','metadata[store]':'grungeforlife',success_url:origin+'/order-confirmation.html?session_id={CHECKOUT_SESSION_ID}',cancel_url:origin+'/?test=cancel','shipping_address_collection[allowed_countries][0]':'US','automatic_tax[enabled]':'true'});
 for(const [i,item] of items.entries()){const p=products.find(p=>p.id===item?.id);if(!p||!p.variants.some(v=>v.size===item.size&&v.color===item.color))return json(400,{error:'Invalid variant'});const amount=discountedPrice(p.price_cents,percent);total+=amount;snapshot.push({id:p.id,name:p.name,size:item.size,color:item.color,price_cents:amount});const prefix='line_items['+i+']';form.set(prefix+'[quantity]','1');form.set(prefix+'[price_data][currency]','usd');form.set(prefix+'[price_data][unit_amount]',String(amount));form.set(prefix+'[price_data][product_data][name]','TEST — '+p.name+' / '+item.size+' / '+item.color)}
-const response=await fetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/x-www-form-urlencoded'},body:form});const data=await response.json();if(!response.ok||!data.url)return json(502,{error:'Stripe test checkout unavailable'});try{await orders.pending(data.id,snapshot,total)}catch{return json(503,{error:'Order recording unavailable'})}return json(200,{url:data.url})}
+const response=await fetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/x-www-form-urlencoded'},body:form});const data=await response.json();if(!response.ok||!data.url)return json(502,{error:'Stripe test checkout unavailable'});try{await orders.pending(data.id,snapshot,total)}catch{return json(503,{error:'Order recording unavailable'})}return json(200,{url:data.url,session_id:data.id})}
 return json(404,{error:'Not found'});
 }catch{return json(400,{error:'Request could not be processed'})}
 }).listen(Number(process.env.PORT||3000));
