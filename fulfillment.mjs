@@ -19,5 +19,5 @@ export function prepareFulfillment({order,session,products,live=false}){
   if(lines.has(k))lines.get(k).quantity++;
   else lines.set(k,{product_id:p.id,variant_id:matches[0].id,quantity:1});
  }
- return {external_id:order.id,line_items:[...lines.values()],shipping_method:method==='economy'?4:1,send_shipping_notification:false,address_to:{first_name:name.shift(),last_name:name.join(' '),email,country:a.country,region:a.state,address1:a.line1,address2:a.line2||'',city:a.city,zip:a.postal_code}};
+ return {external_id:order.id,line_items:[...lines.values()],shipping_method:method==='economy'?4:1,send_shipping_notification:false,address_to:{first_name:name.shift(),last_name:name.join(' '),email,...(session.customer_details?.phone?{phone:session.customer_details.phone}:{}),country:a.country,region:a.state,address1:a.line1,address2:a.line2||'',city:a.city,zip:a.postal_code}};
 }
