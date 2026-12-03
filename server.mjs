@@ -1,3 +1,4 @@
+import {paymentReadiness} from './payment-readiness.mjs';
 import {submitVerifiedOrder} from './submission.mjs';
 import {prepareFulfillment} from './fulfillment.mjs';
 import {createPrintify} from './printify.mjs';
@@ -36,13 +37,14 @@ if(!/^cs_test_[A-Za-z0-9]{10,200}$/.test(id))return json(400,{error:'Invalid ses
 if(!key.startsWith('sk_test_'))return json(503,{error:'Checkout unavailable'});
 try{const r=await fetch('https://api.stripe.com/v1/checkout/sessions/'+encodeURIComponent(id),{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(10000)});const d=await r.json();if(!r.ok||d.metadata?.store!=='grungeforlife'||d.livemode!==false||d.id!==id)return json(404,{error:'Order unavailable'});if(d.payment_status!=='paid'||d.status!=='complete'||!Number.isSafeInteger(d.amount_total)||d.currency!=='usd')return json(200,{paid:false});const order=await orders.bySession(id);const rateId=d.shipping_cost?.shipping_rate;let shipping_method=null;if(typeof rateId==='string'&&/^shr_[A-Za-z0-9]+$/.test(rateId)){const rateResponse=await fetch('https://api.stripe.com/v1/shipping_rates/'+encodeURIComponent(rateId),{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(10000)});if(rateResponse.ok){const rate=await rateResponse.json();if(['economy','standard'].includes(rate.metadata?.method))shipping_method=rate.metadata.method}}return json(200,{paid:true,reference:'GFL-'+order.id.toUpperCase(),total_cents:d.amount_total,shipping_method,items:order.items.map(i=>({id:i.id,name:i.name,size:i.size,color:i.color,price_cents:i.price_cents}))})}catch{return json(503,{error:'Verification unavailable'})}
 }
-if((req.method==='GET'&&['/api/admin/printify/shops','/api/admin/printify/products'].includes(new URL(req.url,'http://localhost').pathname))||(req.method==='POST'&&req.url==='/api/admin/printify/import')){
+if((req.method==='GET'&&['/api/admin/printify/shops','/api/admin/printify/products','/api/admin/payment-readiness'].includes(new URL(req.url,'http://localhost').pathname))||(req.method==='POST'&&req.url==='/api/admin/printify/import')){
 const auth=req.headers.authorization||'';
 if(!/^Bearer [A-Za-z0-9._-]+$/.test(auth))return json(401,{error:'Sign in required'});
 try{
 const check=await fetch(db+'/rest/v1/store_admins?select=user_id',{headers:{apikey:publicKey,Authorization:auth},signal:AbortSignal.timeout(10000)});
 if(!check.ok)return json(403,{error:'Admin permission required'});
 const rows=await check.json();if(!Array.isArray(rows)||rows.length!==1)return json(403,{error:'Admin permission required'});
+if(req.method==='GET'&&req.url==='/api/admin/payment-readiness')return json(200,{...paymentReadiness(),liveCheckoutImplemented:false,automaticFulfillmentImplemented:false});
 const client=createPrintify();
 if(req.method==='POST'){
 if(!dbKey)return json(503,{error:'Database unavailable'});
