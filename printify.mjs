@@ -17,5 +17,5 @@ const r=await fetcher(base+'/'+path,{headers:{Authorization:'Bearer '+token,Acce
 if(!r.ok)throw new Error('Printify request failed: '+r.status);
 return r.json();
 }
-return {shops:()=>get('shops.json'),products:(id,page=1)=>{if(!/^\d+$/.test(String(id))||!Number.isSafeInteger(page)||page<1)throw new Error('Invalid shop or page');return get('shops/'+id+'/products.json?page='+page)}};
+return {shops:()=>get('shops.json'),product:(id,productId)=>{if(!/^\d+$/.test(String(id))||! /^[a-f0-9]{24}$/.test(productId))throw Error('Invalid product');return get('shops/'+id+'/products/'+productId+'.json')},products:(id,page=1)=>{if(!/^\d+$/.test(String(id))||!Number.isSafeInteger(page)||page<1)throw new Error('Invalid shop or page');return get('shops/'+id+'/products.json?page='+page)}};
 }
