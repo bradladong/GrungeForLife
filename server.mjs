@@ -10,6 +10,7 @@ const key=process.env.STRIPE_TEST_SECRET_KEY||'';
 const signing=process.env.STRIPE_WEBHOOK_SECRET||'';
 const dbKey=process.env.SUPABASE_SECRET_KEY||'';
 const orders=createOrderStore({url:db,key:dbKey});
+const mockupCache=new Map();
 const origin=process.env.STORE_ORIGIN||'http://localhost:3000';
 http.createServer(async(req,res)=>{
 const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data))};
@@ -56,6 +57,17 @@ return json(200,{products:result.data.map(p=>({id:p.id,title:p.title,variants:(p
 const shops=await client.shops();if(!Array.isArray(shops))throw Error('Invalid shop response');
 return json(200,{shops:shops.map(s=>({id:s.id,title:s.title}))});
 }catch{return json(503,{error:'Printify connection unavailable'})}
+}
+if(req.method==='GET'&&new URL(req.url,'http://localhost').pathname==='/api/product-images'){
+const id=new URL(req.url,'http://localhost').searchParams.get('id')||'';
+if(!/^printify-[a-f0-9]{24}$/.test(id))return json(404,{error:'Product unavailable'});
+try{
+const products=await catalog();const local=products.find(p=>p.id===id);if(!local)return json(404,{error:'Product unavailable'});
+const external=id.slice(9);let entry=mockupCache.get(external);
+if(!entry||entry.expires<Date.now()){
+if(!entry||!entry.pending){const pending=(async()=>{const client=createPrintify();const p=await client.product('28086330',external);const images=(p.images||[]).filter(i=>{try{return new URL(i.src).origin==='https://images.printify.com'&&Array.isArray(i.variant_ids)}catch{return false}});const result=Object.create(null);for(const v of (p.variants||[])){if(!v.is_enabled||v.is_available===false)continue;const color=String(v.title).split(' / ')[0];if(!local.variants.some(x=>x.color===color))continue;const matches=images.filter(i=>i.variant_ids.some(n=>String(n)===String(v.id)));const image=matches.find(i=>i.position==='front')||matches.find(i=>i.is_default)||matches[0];if(image&&!result[color])result[color]=image.src}return result})();entry={pending,expires:Date.now()+600000};mockupCache.set(external,entry);if(mockupCache.size>200)mockupCache.delete(mockupCache.keys().next().value);pending.then(data=>{entry.data=data;entry.pending=null},()=>{if(mockupCache.get(external)===entry)mockupCache.delete(external)})}}
+return json(200,{images:entry.data||await entry.pending});
+}catch{return json(503,{error:'Product photos unavailable'})}
 }
 if(req.method==='GET'&&req.url==='/health')return json(200,{ok:true});
 if(req.method==='GET'&&req.url==='/api/catalog'){try{return json(200,await catalog())}catch{return json(503,{error:'Catalog unavailable'})}}
