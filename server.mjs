@@ -34,9 +34,9 @@ const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/jso
 try{
 if(req.method==='GET'&&files[new URL(req.url,'http://localhost').pathname]){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(await readFile(new URL(files[new URL(req.url,'http://localhost').pathname],import.meta.url)))}
 if(req.method==='POST'&&req.url==='/api/stripe/live-webhook'){
-if(!liveEnabled()||process.env.FULFILLMENT_ENABLED!=='true')return json(503,{error:'Live fulfillment disabled'});
+if(!liveEnabled())return json(503,{error:'Live payments disabled'});
 const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>1048576)return json(413,{error:'Too large'});chunks.push(chunk)}
-try{const result=await processLivePayment({raw:Buffer.concat(chunks),signature:req.headers['stripe-signature'],secret:liveSigning,orders:liveOrders,client:createPrintify(),enabled:true,fetchSession:async id=>{const response=await fetch('https://api.stripe.com/v1/checkout/sessions/'+encodeURIComponent(id)+'?expand%5B%5D=shipping_cost.shipping_rate',{headers:{Authorization:'Bearer '+liveKey},signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error('Session unavailable');return response.json()}});console.info('Live fulfillment status: '+result.status);return json(200,{received:true})}catch{console.error('Live payment processing requires review');return json(503,{error:'Retry later'})}
+try{const result=await processLivePayment({raw:Buffer.concat(chunks),signature:req.headers['stripe-signature'],secret:liveSigning,orders:liveOrders,client:createPrintify(),enabled:true,fulfillmentEnabled:process.env.FULFILLMENT_ENABLED==='true',fetchSession:async id=>{const response=await fetch('https://api.stripe.com/v1/checkout/sessions/'+encodeURIComponent(id)+'?expand%5B%5D=shipping_cost.shipping_rate',{headers:{Authorization:'Bearer '+liveKey},signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error('Session unavailable');return response.json()}});console.info('Live fulfillment status: '+result.status);return json(200,{received:true})}catch{console.error('Live payment processing requires review');return json(503,{error:'Retry later'})}
 }
 if(req.method==='POST'&&req.url==='/api/stripe/webhook'){
 if(!signing||!dbKey)return json(503,{error:'Webhook not configured'});
@@ -59,7 +59,7 @@ try{
 const check=await fetch(db+'/rest/v1/store_admins?select=user_id',{headers:{apikey:publicKey,Authorization:auth},signal:AbortSignal.timeout(10000)});
 if(!check.ok)return json(403,{error:'Admin permission required'});
 const rows=await check.json();if(!Array.isArray(rows)||rows.length!==1)return json(403,{error:'Admin permission required'});
-if(req.method==='GET'&&req.url==='/api/admin/payment-readiness')return json(200,{...paymentReadiness(),liveCheckoutImplemented:false,automaticFulfillmentImplemented:false});
+if(req.method==='GET'&&req.url==='/api/admin/payment-readiness')return json(200,{...paymentReadiness(),liveCheckoutImplemented:true,automaticFulfillmentImplemented:true,launchLocked:!liveLaunchApproved});
 const client=createPrintify();
 if(req.method==='POST'){
 if(!dbKey)return json(503,{error:'Database unavailable'});
