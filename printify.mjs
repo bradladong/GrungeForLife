@@ -17,5 +17,11 @@ const r=await fetcher(base+'/'+path,{headers:{Authorization:'Bearer '+token,Acce
 if(!r.ok)throw new Error('Printify request failed: '+r.status);
 return r.json();
 }
-return {shops:()=>get('shops.json'),product:(id,productId)=>{if(!/^\d+$/.test(String(id))||! /^[a-f0-9]{24}$/.test(productId))throw Error('Invalid product');return get('shops/'+id+'/products/'+productId+'.json')},products:(id,page=1)=>{if(!/^\d+$/.test(String(id))||!Number.isSafeInteger(page)||page<1)throw new Error('Invalid shop or page');return get('shops/'+id+'/products.json?page='+page)}};
+async function shippingQuote(id,lineItems,address){
+if(!token||!/^\d+$/.test(String(id))||!Array.isArray(lineItems)||!lineItems.length||address?.country!=='US')throw Error('Invalid shipping quote');
+const response=await fetcher(base+'/shops/'+id+'/orders/shipping.json',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json','User-Agent':'GrungeForLife/1.0'},body:JSON.stringify({line_items:lineItems,address_to:address}),signal:AbortSignal.timeout(15000)});
+if(!response.ok)throw Error('Shipping quote unavailable');
+const quote=await response.json();if(!Number.isSafeInteger(quote.standard)||quote.standard<0)throw Error('Standard shipping unavailable');return quote.standard;
+}
+return {shippingQuote,shops:()=>get('shops.json'),product:(id,productId)=>{if(!/^\d+$/.test(String(id))||! /^[a-f0-9]{24}$/.test(productId))throw Error('Invalid product');return get('shops/'+id+'/products/'+productId+'.json')},products:(id,page=1)=>{if(!/^\d+$/.test(String(id))||!Number.isSafeInteger(page)||page<1)throw new Error('Invalid shop or page');return get('shops/'+id+'/products.json?page='+page)}};
 }
