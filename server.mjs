@@ -12,6 +12,12 @@ const dbKey=process.env.SUPABASE_SECRET_KEY||'';
 const orders=createOrderStore({url:db,key:dbKey});
 const mockupCache=new Map();
 const origin=process.env.STORE_ORIGIN||'http://localhost:3000';
+async function colorImages(local){const id=local.id;
+const external=id.slice(9);let entry=mockupCache.get(external);
+if(!entry||entry.expires<Date.now()){
+if(!entry||!entry.pending){const pending=(async()=>{const client=createPrintify();const p=await client.product('28086330',external);const images=(p.images||[]).filter(i=>{try{return new URL(i.src).origin==='https://images.printify.com'&&Array.isArray(i.variant_ids)}catch{return false}});const result=Object.create(null);for(const v of (p.variants||[])){if(!v.is_enabled||v.is_available===false)continue;const color=String(v.title).split(' / ')[0];if(!local.variants.some(x=>x.color===color))continue;const matches=images.filter(i=>i.variant_ids.some(n=>String(n)===String(v.id)));const exact=matches.filter(i=>{const parts=new URL(i.src).pathname.split('/');return parts[3]===String(v.id)});const image=exact.find(i=>i.position==='front')||exact.find(i=>i.is_default)||exact[0];if(image&&!result[color])result[color]=image.src}return result})();entry={pending,expires:Date.now()+600000};mockupCache.set(external,entry);if(mockupCache.size>200)mockupCache.delete(mockupCache.keys().next().value);pending.then(data=>{entry.data=data;entry.pending=null},()=>{if(mockupCache.get(external)===entry)mockupCache.delete(external)})}}
+return entry.data||await entry.pending;
+}
 http.createServer(async(req,res)=>{
 const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data))};
 try{
@@ -63,10 +69,7 @@ const id=new URL(req.url,'http://localhost').searchParams.get('id')||'';
 if(!/^printify-[a-f0-9]{24}$/.test(id))return json(404,{error:'Product unavailable'});
 try{
 const products=await catalog();const local=products.find(p=>p.id===id);if(!local)return json(404,{error:'Product unavailable'});
-const external=id.slice(9);let entry=mockupCache.get(external);
-if(!entry||entry.expires<Date.now()){
-if(!entry||!entry.pending){const pending=(async()=>{const client=createPrintify();const p=await client.product('28086330',external);const images=(p.images||[]).filter(i=>{try{return new URL(i.src).origin==='https://images.printify.com'&&Array.isArray(i.variant_ids)}catch{return false}});const result=Object.create(null);for(const v of (p.variants||[])){if(!v.is_enabled||v.is_available===false)continue;const color=String(v.title).split(' / ')[0];if(!local.variants.some(x=>x.color===color))continue;const matches=images.filter(i=>i.variant_ids.some(n=>String(n)===String(v.id)));const exact=matches.filter(i=>{const parts=new URL(i.src).pathname.split('/');return parts[3]===String(v.id)});const image=exact.find(i=>i.position==='front')||exact.find(i=>i.is_default)||exact[0];if(image&&!result[color])result[color]=image.src}return result})();entry={pending,expires:Date.now()+600000};mockupCache.set(external,entry);if(mockupCache.size>200)mockupCache.delete(mockupCache.keys().next().value);pending.then(data=>{entry.data=data;entry.pending=null},()=>{if(mockupCache.get(external)===entry)mockupCache.delete(external)})}}
-return json(200,{images:entry.data||await entry.pending});
+return json(200,{images:await colorImages(local)});
 }catch{return json(503,{error:'Product photos unavailable'})}
 }
 if(req.method==='GET'&&req.url==='/health')return json(200,{ok:true});
@@ -78,7 +81,7 @@ const {items,discount}=JSON.parse(body);if(!Array.isArray(items)||!items.length|
 let products;try{products=await catalog()}catch{return json(503,{error:'Catalog unavailable'})}
 let percent=0;if(discount){try{percent=await orders.discount(discount)}catch{return json(400,{error:'Discount unavailable'})}}let total=0;const snapshot=[];
 const form=new URLSearchParams({mode:'payment','metadata[store]':'grungeforlife',success_url:origin+'/order-confirmation.html?session_id={CHECKOUT_SESSION_ID}',cancel_url:origin+'/?test=cancel','shipping_address_collection[allowed_countries][0]':'US','automatic_tax[enabled]':'true'});
-for(const [i,item] of items.entries()){const p=products.find(p=>p.id===item?.id);if(!p||!p.variants.some(v=>v.size===item.size&&v.color===item.color))return json(400,{error:'Invalid variant'});const amount=discountedPrice(p.price_cents,percent);total+=amount;snapshot.push({id:p.id,name:p.name,size:item.size,color:item.color,price_cents:amount});const prefix='line_items['+i+']';form.set(prefix+'[quantity]','1');form.set(prefix+'[price_data][currency]','usd');form.set(prefix+'[price_data][unit_amount]',String(amount));form.set(prefix+'[price_data][product_data][name]','TEST — '+p.name+' / '+item.size+' / '+item.color)}
+for(const [i,item] of items.entries()){const p=products.find(p=>p.id===item?.id);if(!p||!p.variants.some(v=>v.size===item.size&&v.color===item.color))return json(400,{error:'Invalid variant'});if(p.id.startsWith('printify-')){let images;try{images=await colorImages(p)}catch{return json(503,{error:'Product photos unavailable; try again later'})}if(!Object.hasOwn(images,item.color))return json(400,{error:'Selected color unavailable'})}const amount=discountedPrice(p.price_cents,percent);total+=amount;snapshot.push({id:p.id,name:p.name,size:item.size,color:item.color,price_cents:amount});const prefix='line_items['+i+']';form.set(prefix+'[quantity]','1');form.set(prefix+'[price_data][currency]','usd');form.set(prefix+'[price_data][unit_amount]',String(amount));form.set(prefix+'[price_data][product_data][name]','TEST — '+p.name+' / '+item.size+' / '+item.color)}
 const response=await fetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/x-www-form-urlencoded'},body:form});const data=await response.json();if(!response.ok||!data.url)return json(502,{error:'Stripe test checkout unavailable'});try{await orders.pending(data.id,snapshot,total)}catch{return json(503,{error:'Order recording unavailable'})}return json(200,{url:data.url,session_id:data.id})}
 return json(404,{error:'Not found'});
 }catch{return json(400,{error:'Request could not be processed'})}
