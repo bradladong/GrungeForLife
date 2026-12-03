@@ -6,6 +6,7 @@ export function createOrderStore({url,key,fetcher=fetch}){
  return response.json();
  }
  return {
+ async claimFulfillment(id){if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))throw Error('Invalid order ID');return (await request('rpc/claim_fulfillment','POST',{p_order_id:id}))===true},
  async bySession(id){if(!/^cs_test_/.test(id))throw Error('Test sessions only');const rows=await request('orders?stripe_session_id=eq.'+encodeURIComponent(id));if(rows.length!==1)throw Error('Order missing');return rows[0]},
  async pending(id,items,total){if(!/^cs_test_/.test(id))throw Error('Test sessions only');return request('orders','POST',{stripe_session_id:id,items,total_cents:total,status:'pending'})},
  async paid(id,total){const filter='orders?stripe_session_id=eq.'+encodeURIComponent(id);const rows=await request(filter);if(rows.length!==1)throw Error('Order missing');if(rows[0].status==='pending')await request(filter+'&status=eq.pending','PATCH',{status:'paid',total_cents:total})},
