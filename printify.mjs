@@ -19,7 +19,7 @@ return r.json();
 }
 async function shippingQuote(id,lineItems,address){
 if(!token||!/^\d+$/.test(String(id))||!Array.isArray(lineItems)||!lineItems.length||address?.country!=='US')throw Error('Invalid shipping quote');
-const response=await fetcher(base+'/shops/'+id+'/orders/shipping.json',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json','User-Agent':'GrungeForLife/1.0'},body:JSON.stringify({line_items:lineItems,address_to:address}),signal:AbortSignal.timeout(15000)});
+const response=await fetcher(base+'/shops/'+id+'/orders/shipping.json',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json','User-Agent':'GrungeForLife/1.0'},body:JSON.stringify({line_items:lineItems.map((item,i)=>({...item,external_id:'quote-line-'+(i+1)})),address_to:address}),signal:AbortSignal.timeout(15000)});
 if(!response.ok)throw Error('Shipping quote HTTP '+response.status);
 const quote=await response.json();if(!Number.isSafeInteger(quote.standard)||quote.standard<0)throw Error('Standard shipping unavailable; response fields: '+Object.keys(quote||{}).filter(k=>/^[a-z_]{1,30}$/.test(k)).slice(0,15).join(','));return quote.standard;
 }
