@@ -2,6 +2,7 @@
 export function prepareFulfillment({order,session,products}){
  if(order?.status!=='paid'||session?.payment_status!=='paid'||session.status!=='complete'||session.id!==order.stripe_session_id||session.metadata?.store!=='grungeforlife'||session.livemode!==false)throw Error('Verified paid test order required');
  if(!Array.isArray(order.items)||!order.items.length||!Array.isArray(products))throw Error('Missing items');
+ const rate=session.shipping_cost?.shipping_rate;const method=rate?.metadata?.method;if(!['economy','standard'].includes(method))throw Error('Unknown shipping method');if(method==='economy'&&products.some(p=>p.is_economy_shipping_enabled!==true||p.is_economy_shipping_eligible!==true))throw Error('Economy unavailable');
  const shipping=session.collected_information?.shipping_details||session.shipping_details;
  const a=shipping?.address;
  const name=String(shipping?.name||'').trim().split(/\s+/);
@@ -17,5 +18,5 @@ export function prepareFulfillment({order,session,products}){
   if(lines.has(k))lines.get(k).quantity++;
   else lines.set(k,{product_id:p.id,variant_id:matches[0].id,quantity:1});
  }
- return {external_id:order.id,line_items:[...lines.values()],shipping_method:1,send_shipping_notification:false,address_to:{first_name:name.shift(),last_name:name.join(' '),email,country:a.country,region:a.state,address1:a.line1,address2:a.line2||'',city:a.city,zip:a.postal_code}};
+ return {external_id:order.id,line_items:[...lines.values()],shipping_method:method==='economy'?4:1,send_shipping_notification:false,address_to:{first_name:name.shift(),last_name:name.join(' '),email,country:a.country,region:a.state,address1:a.line1,address2:a.line2||'',city:a.city,zip:a.postal_code}};
 }
