@@ -1,0 +1,21 @@
+// Preparation only: this module never submits an order or starts production.
+export function prepareFulfillment({order,session,products}){
+ if(order?.status!=='paid'||session?.payment_status!=='paid'||session.status!=='complete'||session.id!==order.stripe_session_id||session.metadata?.store!=='grungeforlife'||session.livemode!==false)throw Error('Verified paid test order required');
+ if(!Array.isArray(order.items)||!order.items.length||!Array.isArray(products))throw Error('Missing items');
+ const shipping=session.collected_information?.shipping_details||session.shipping_details;
+ const a=shipping?.address;
+ const name=String(shipping?.name||'').trim().split(/\s+/);
+ const email=session.customer_details?.email;
+ if(a?.country!=='US'||!a.line1||!a.city||!a.state||!a.postal_code||name.length<2||!email)throw Error('Incomplete shipping details');
+ const lines=new Map();
+ for(const item of order.items){
+  if(!/^printify-[a-f0-9]{24}$/.test(item.id))throw Error('Non-Printify item');
+  const p=products.find(p=>p.id===item.id.slice(9));
+  const matches=(p?.variants||[]).filter(v=>v.is_enabled&&v.is_available!==false&&v.title===item.color+' / '+item.size);
+  if(matches.length!==1||!Number.isSafeInteger(matches[0].id))throw Error('Unavailable or ambiguous variant');
+  const k=p.id+':'+matches[0].id;
+  if(lines.has(k))lines.get(k).quantity++;
+  else lines.set(k,{product_id:p.id,variant_id:matches[0].id,quantity:1});
+ }
+ return {external_id:order.id,line_items:[...lines.values()],shipping_method:1,send_shipping_notification:false,address_to:{first_name:name.shift(),last_name:name.join(' '),email,country:a.country,region:a.state,address1:a.line1,address2:a.line2||'',city:a.city,zip:a.postal_code}};
+}
