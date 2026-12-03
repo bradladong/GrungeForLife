@@ -27,14 +27,20 @@ if(!/^cs_test_[A-Za-z0-9]{10,200}$/.test(id))return json(400,{error:'Invalid ses
 if(!key.startsWith('sk_test_'))return json(503,{error:'Checkout unavailable'});
 try{const r=await fetch('https://api.stripe.com/v1/checkout/sessions/'+encodeURIComponent(id),{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(10000)});const d=await r.json();if(!r.ok||d.metadata?.store!=='grungeforlife'||d.livemode!==false||d.id!==id)return json(404,{error:'Order unavailable'});if(d.payment_status!=='paid'||d.status!=='complete'||!Number.isSafeInteger(d.amount_total)||d.currency!=='usd')return json(200,{paid:false});return json(200,{paid:true,reference:id.slice(-12),total_cents:d.amount_total})}catch{return json(503,{error:'Verification unavailable'})}
 }
-if(req.method==='GET'&&req.url==='/api/admin/printify/shops'){
+if(req.method==='GET'&&['/api/admin/printify/shops','/api/admin/printify/products'].includes(new URL(req.url,'http://localhost').pathname)){
 const auth=req.headers.authorization||'';
 if(!/^Bearer [A-Za-z0-9._-]+$/.test(auth))return json(401,{error:'Sign in required'});
 try{
 const check=await fetch(db+'/rest/v1/store_admins?select=user_id',{headers:{apikey:publicKey,Authorization:auth},signal:AbortSignal.timeout(10000)});
 if(!check.ok)return json(403,{error:'Admin permission required'});
 const rows=await check.json();if(!Array.isArray(rows)||rows.length!==1)return json(403,{error:'Admin permission required'});
-const shops=await createPrintify().shops();if(!Array.isArray(shops))throw Error('Invalid shop response');
+const client=createPrintify();
+if(new URL(req.url,'http://localhost').pathname==='/api/admin/printify/products'){
+const page=Number(new URL(req.url,'http://localhost').searchParams.get('page')||1);if(!Number.isSafeInteger(page)||page<1||page>1000)return json(400,{error:'Invalid page'});
+const result=await client.products('28086330',page);if(!Array.isArray(result.data))throw Error('Invalid product response');
+return json(200,{products:result.data.map(p=>({id:p.id,title:p.title,variants:(p.variants||[]).filter(v=>v.is_enabled).map(v=>({id:v.id,title:v.title,price_cents:v.price}))})),page,has_more:Boolean(result.next_page_url)||Number(result.last_page)>page});
+}
+const shops=await client.shops();if(!Array.isArray(shops))throw Error('Invalid shop response');
 return json(200,{shops:shops.map(s=>({id:s.id,title:s.title}))});
 }catch{return json(503,{error:'Printify connection unavailable'})}
 }
