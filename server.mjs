@@ -18,8 +18,8 @@ const orders=createOrderStore({url:db,key:dbKey});
 const liveOrders=createOrderStore({url:db,key:dbKey,live:true});
 const liveKey=process.env.STRIPE_LIVE_SECRET_KEY||'';
 const liveSigning=process.env.STRIPE_LIVE_WEBHOOK_SECRET||'';
-// Hard launch lock until end-to-end verification and explicit activation.
-const liveLaunchApproved=false;
+// Launch explicitly authorized; environment flags remain independent safety controls.
+const liveLaunchApproved=true;
 const liveEnabled=()=>liveLaunchApproved&&paymentReadiness().ready&&process.env.LIVE_PAYMENTS_ENABLED==='true';
 const mockupCache=new Map();
 const origin=process.env.STORE_ORIGIN||'http://localhost:3000';
