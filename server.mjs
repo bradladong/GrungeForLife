@@ -49,7 +49,7 @@ const id=new URL(req.url,'http://localhost').searchParams.get('session_id')||'';
 if(!/^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(id))return json(400,{error:'Invalid session'});
 const isLive=id.startsWith('cs_live_');const key=isLive?liveKey:process.env.STRIPE_TEST_SECRET_KEY||'';const orders=isLive?liveOrders:createOrderStore({url:db,key:dbKey});
 if(isLive&&!liveEnabled())return json(503,{error:'Live confirmation disabled'});
-if(!key.startsWith(isLive?'sk_live_':'sk_test_'))return json(503,{error:'Checkout unavailable'});
+if(!(isLive?/^(?:sk|rk)_live_/:/^sk_test_/).test(key))return json(503,{error:'Checkout unavailable'});
 try{const r=await fetch('https://api.stripe.com/v1/checkout/sessions/'+encodeURIComponent(id),{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(10000)});const d=await r.json();if(!r.ok||d.metadata?.store!=='grungeforlife'||d.livemode!==isLive||d.id!==id)return json(404,{error:'Order unavailable'});if(d.payment_status!=='paid'||d.status!=='complete'||!Number.isSafeInteger(d.amount_total)||d.currency!=='usd')return json(200,{paid:false});const order=await orders.bySession(id);const rateId=d.shipping_cost?.shipping_rate;let shipping_method=null;if(typeof rateId==='string'&&/^shr_[A-Za-z0-9]+$/.test(rateId)){const rateResponse=await fetch('https://api.stripe.com/v1/shipping_rates/'+encodeURIComponent(rateId),{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(10000)});if(rateResponse.ok){const rate=await rateResponse.json();if(['economy','standard'].includes(rate.metadata?.method))shipping_method=rate.metadata.method}}return json(200,{paid:true,reference:'GFL-'+order.id.toUpperCase(),total_cents:d.amount_total,shipping_method,items:order.items.map(i=>({id:i.id,name:i.name,size:i.size,color:i.color,price_cents:i.price_cents}))})}catch{return json(503,{error:'Verification unavailable'})}
 }
 if((req.method==='GET'&&['/api/admin/printify/shops','/api/admin/printify/products','/api/admin/payment-readiness'].includes(new URL(req.url,'http://localhost').pathname))||(req.method==='POST'&&req.url==='/api/admin/printify/import')){
@@ -96,7 +96,7 @@ if(req.method==='GET'&&req.url==='/api/catalog'){try{return json(200,await catal
 if(req.method==='POST'&&req.url==='/api/checkout'){
 const isLive=liveEnabled();const key=isLive?liveKey:process.env.STRIPE_TEST_SECRET_KEY||'';const signing=isLive?liveSigning:process.env.STRIPE_WEBHOOK_SECRET||'';const orders=isLive?liveOrders:createOrderStore({url:db,key:dbKey});
 if(process.env.LIVE_PAYMENTS_ENABLED==='true'&&!isLive)return json(503,{error:'Live checkout locked'});
-if(!key.startsWith(isLive?'sk_live_':'sk_test_')||!dbKey||!signing)return json(503,{error:'Checkout not configured'});
+if(!(isLive?/^(?:sk|rk)_live_/:/^sk_test_/).test(key)||!dbKey||!signing)return json(503,{error:'Checkout not configured'});
 let body='';for await(const chunk of req){body+=chunk;if(body.length>16000)return json(413,{error:'Request too large'})}
 const {items,discount}=JSON.parse(body);if(!Array.isArray(items)||!items.length||items.length>20)return json(400,{error:'Invalid cart'});
 let products;try{products=await catalog()}catch{return json(503,{error:'Catalog unavailable'})}
