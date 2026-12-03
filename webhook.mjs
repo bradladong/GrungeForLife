@@ -14,3 +14,11 @@ export function paidTestSession(event){
  if(!/^cs_test_/.test(s.id)||s.currency!=='usd'||!Number.isSafeInteger(s.amount_total)||s.amount_total<0)throw Error('Invalid session');
  return {id:s.id,total_cents:s.amount_total};
 }
+
+// Separate live event validator; not connected to the test webhook.
+export function paidLiveSession(event){
+ const s=event?.data?.object;
+ if(event?.livemode!==true||!['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event.type)||s?.payment_status!=='paid'||s?.metadata?.store!=='grungeforlife')return null;
+ if(s.livemode!==true||s.status!=='complete'||!/^cs_live_[A-Za-z0-9]+$/.test(s.id)||s.currency!=='usd'||!Number.isSafeInteger(s.amount_total)||s.amount_total<0)throw Error('Invalid live session');
+ return {id:s.id,total_cents:s.amount_total};
+}
