@@ -59,7 +59,11 @@ try{
 const check=await fetch(db+'/rest/v1/store_admins?select=user_id',{headers:{apikey:publicKey,Authorization:auth},signal:AbortSignal.timeout(10000)});
 if(!check.ok)return json(403,{error:'Admin permission required'});
 const rows=await check.json();if(!Array.isArray(rows)||rows.length!==1)return json(403,{error:'Admin permission required'});
-if(req.method==='GET'&&req.url==='/api/admin/payment-readiness')return json(200,{...paymentReadiness(),liveCheckoutImplemented:true,automaticFulfillmentImplemented:true,launchLocked:!liveLaunchApproved});
+if(req.method==='GET'&&req.url==='/api/admin/payment-readiness'){
+const readiness=paymentReadiness();let liveApiVerified=false;let liveApiStatus=null;
+if(readiness.checks.liveKey){try{const response=await fetch('https://api.stripe.com/v1/checkout/sessions?limit=1',{headers:{Authorization:'Bearer '+liveKey},signal:AbortSignal.timeout(10000)});liveApiStatus=response.status;liveApiVerified=response.ok; }catch{}}
+return json(200,{...readiness,liveApiVerified,liveApiStatus,liveCheckoutImplemented:true,automaticFulfillmentImplemented:true,launchLocked:!liveLaunchApproved});
+}
 const client=createPrintify();
 if(req.method==='POST'){
 if(!dbKey)return json(503,{error:'Database unavailable'});
