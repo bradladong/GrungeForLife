@@ -1,3 +1,4 @@
+function variantParts(title){const [a,b='One size']=String(title).split(' / ');return /^(?:XS|S|M|L|XL|[2-9]XL|XXL|XXXL|One size)$/i.test(a)?{size:a,color:b}:{color:a,size:b}}
 // Preparation only: this module never submits an order or starts production.
 export function prepareFulfillment({order,session,products,live=false}){
  if(order?.status!=='paid'||session?.payment_status!=='paid'||session.status!=='complete'||session.id!==order.stripe_session_id||session.metadata?.store!=='grungeforlife'||session.livemode!==live||!String(session.id).startsWith(live?'cs_live_':'cs_test_'))throw Error(live?'Verified paid live order required':'Verified paid test order required');
@@ -12,7 +13,7 @@ export function prepareFulfillment({order,session,products,live=false}){
  for(const item of order.items){
   if(!/^printify-[a-f0-9]{24}$/.test(item.id))throw Error('Non-Printify item');
   const p=products.find(p=>p.id===item.id.slice(9));
-  const matches=(p?.variants||[]).filter(v=>v.is_enabled&&v.is_available!==false&&v.title===item.color+' / '+item.size);
+  const matches=(p?.variants||[]).filter(v=>v.is_enabled&&v.is_available!==false&&variantParts(v.title).color===item.color&&variantParts(v.title).size===item.size);
   if(matches.length!==1||!Number.isSafeInteger(matches[0].id))throw Error('Unavailable or ambiguous variant');
   const k=p.id+':'+matches[0].id;
   if(lines.has(k))lines.get(k).quantity++;
