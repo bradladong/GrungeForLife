@@ -6,6 +6,7 @@ export function createOrderStore({url,key,fetcher=fetch}){
  return response.json();
  }
  return {
+ async bySession(id){if(!/^cs_test_/.test(id))throw Error('Test sessions only');const rows=await request('orders?stripe_session_id=eq.'+encodeURIComponent(id));if(rows.length!==1)throw Error('Order missing');return rows[0]},
  async pending(id,items,total){if(!/^cs_test_/.test(id))throw Error('Test sessions only');return request('orders','POST',{stripe_session_id:id,items,total_cents:total,status:'pending'})},
  async paid(id,total){const filter='orders?stripe_session_id=eq.'+encodeURIComponent(id);const rows=await request(filter);if(rows.length!==1)throw Error('Order missing');if(rows[0].status==='pending')await request(filter+'&status=eq.pending','PATCH',{status:'paid',total_cents:total})},
  async discount(code){if(typeof code!=='string'||! /^[A-Z0-9_-]{1,40}$/.test(code.toUpperCase()))throw Error('Invalid discount');const rows=await request('discounts?select=percent&active=eq.true&code=eq.'+encodeURIComponent(code.toUpperCase()));if(rows.length!==1||!Number.isInteger(rows[0].percent)||rows[0].percent<1||rows[0].percent>90)throw Error('Invalid discount');return rows[0].percent}
