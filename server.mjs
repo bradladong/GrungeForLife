@@ -1,3 +1,4 @@
+import {createPrintify} from './printify.mjs';
 import {verifyStripeEvent,paidTestSession} from './webhook.mjs';
 import {createOrderStore,discountedPrice} from './orders.mjs';
 import http from 'node:http';
@@ -25,6 +26,17 @@ const id=new URL(req.url,'http://localhost').searchParams.get('session_id')||'';
 if(!/^cs_test_[A-Za-z0-9]{10,200}$/.test(id))return json(400,{error:'Invalid session'});
 if(!key.startsWith('sk_test_'))return json(503,{error:'Checkout unavailable'});
 try{const r=await fetch('https://api.stripe.com/v1/checkout/sessions/'+encodeURIComponent(id),{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(10000)});const d=await r.json();if(!r.ok||d.metadata?.store!=='grungeforlife'||d.livemode!==false||d.id!==id)return json(404,{error:'Order unavailable'});if(d.payment_status!=='paid'||d.status!=='complete'||!Number.isSafeInteger(d.amount_total)||d.currency!=='usd')return json(200,{paid:false});return json(200,{paid:true,reference:id.slice(-12),total_cents:d.amount_total})}catch{return json(503,{error:'Verification unavailable'})}
+}
+if(req.method==='GET'&&req.url==='/api/admin/printify/shops'){
+const auth=req.headers.authorization||'';
+if(!/^Bearer [A-Za-z0-9._-]+$/.test(auth))return json(401,{error:'Sign in required'});
+try{
+const check=await fetch(db+'/rest/v1/store_admins?select=user_id',{headers:{apikey:publicKey,Authorization:auth},signal:AbortSignal.timeout(10000)});
+if(!check.ok)return json(403,{error:'Admin permission required'});
+const rows=await check.json();if(!Array.isArray(rows)||rows.length!==1)return json(403,{error:'Admin permission required'});
+const shops=await createPrintify().shops();if(!Array.isArray(shops))throw Error('Invalid shop response');
+return json(200,{shops:shops.map(s=>({id:s.id,title:s.title}))});
+}catch{return json(503,{error:'Printify connection unavailable'})}
 }
 if(req.method==='GET'&&req.url==='/health')return json(200,{ok:true});
 if(req.method==='GET'&&req.url==='/api/catalog'){try{return json(200,await catalog())}catch{return json(503,{error:'Catalog unavailable'})}}
