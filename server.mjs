@@ -96,6 +96,7 @@ return json(200,{images:await colorImages(local)});
 }catch{return json(503,{error:'Product photos unavailable'})}
 }
 if(req.method==='GET'&&req.url==='/health')return json(200,{ok:true});
+if(req.method==='GET'&&req.url==='/api/store-status'){return json(200,{mode:liveEnabled()?'live':process.env.LIVE_PAYMENTS_ENABLED==='true'?'unavailable':'test'})}
 if(req.method==='GET'&&req.url==='/api/catalog'){try{return json(200,await catalog())}catch{return json(503,{error:'Catalog unavailable'})}}
 if(req.method==='POST'&&['/api/checkout','/api/admin/live-checkout'].includes(req.url)){
 const controlled=req.url==='/api/admin/live-checkout';
