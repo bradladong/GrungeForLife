@@ -1,6 +1,6 @@
 // Preparation only: this module never submits an order or starts production.
-export function prepareFulfillment({order,session,products}){
- if(order?.status!=='paid'||session?.payment_status!=='paid'||session.status!=='complete'||session.id!==order.stripe_session_id||session.metadata?.store!=='grungeforlife'||session.livemode!==false)throw Error('Verified paid test order required');
+export function prepareFulfillment({order,session,products,live=false}){
+ if(order?.status!=='paid'||session?.payment_status!=='paid'||session.status!=='complete'||session.id!==order.stripe_session_id||session.metadata?.store!=='grungeforlife'||session.livemode!==live||!String(session.id).startsWith(live?'cs_live_':'cs_test_'))throw Error(live?'Verified paid live order required':'Verified paid test order required');
  if(!Array.isArray(order.items)||!order.items.length||!Array.isArray(products))throw Error('Missing items');
  const rate=session.shipping_cost?.shipping_rate;const method=rate?.metadata?.method;if(!['economy','standard'].includes(method))throw Error('Unknown shipping method');if(method==='economy'&&products.some(p=>p.is_economy_shipping_enabled!==true||p.is_economy_shipping_eligible!==true))throw Error('Economy unavailable');
  const shipping=session.collected_information?.shipping_details||session.shipping_details;
