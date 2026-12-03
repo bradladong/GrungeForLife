@@ -96,6 +96,13 @@ return json(200,{images:await colorImages(local)});
 }catch{return json(503,{error:'Product photos unavailable'})}
 }
 if(req.method==='GET'&&req.url==='/health')return json(200,{ok:true});
+if(req.method==='GET'&&new URL(req.url,'http://localhost').pathname==='/api/catalog-photo'){
+const id=new URL(req.url,'http://localhost').searchParams.get('id');if(!id||!/^printify-[a-f0-9]{24}$/i.test(id))return json(400,{error:'Invalid product'});
+const local=(await catalog()).find(p=>p.id===id);if(!local)return json(404,{error:'Product unavailable'});
+const p=await createPrintify().product('30002533',id.slice(9));const candidates=[...(p.images||[]).filter(i=>i.position==='front'),...(p.images||[])];
+for(const src of [...new Set(candidates.map(i=>i.src))].slice(0,12)){try{const u=new URL(src);if(!['https://images.printify.com','https://images-api.printify.com'].includes(u.origin))continue;const response=await fetch(u,{redirect:'error',signal:AbortSignal.timeout(5000)});const type=response.headers.get('content-type')?.split(';')[0];if(!response.ok||!['image/jpeg','image/png','image/webp'].includes(type))continue;const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length<1000||bytes.length>8000000)continue;res.writeHead(200,{'Content-Type':type,'Cache-Control':'public, max-age=3600','X-Content-Type-Options':'nosniff'});return res.end(bytes)}catch{}}
+return json(404,{error:'Photo unavailable'});
+}
 if(req.method==='GET'&&req.url==='/api/store-status'){return json(200,{mode:liveEnabled()?'live':process.env.LIVE_PAYMENTS_ENABLED==='true'?'unavailable':'test'})}
 if(req.method==='GET'&&req.url==='/api/catalog'){try{return json(200,await catalog())}catch{return json(503,{error:'Catalog unavailable'})}}
 if(req.method==='POST'&&['/api/checkout','/api/admin/live-checkout'].includes(req.url)){
