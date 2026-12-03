@@ -1,3 +1,4 @@
+import {processLivePayment} from './live-payment.mjs';
 function variantParts(title){const [a,b='One size']=String(title).split(' / ');return /^(?:XS|S|M|L|XL|[2-9]XL|XXL|XXXL|One size)$/i.test(a)?{size:a,color:b}:{color:a,size:b}}
 import {paymentReadiness} from './payment-readiness.mjs';
 import {submitVerifiedOrder} from './submission.mjs';
@@ -14,6 +15,12 @@ const key=process.env.STRIPE_TEST_SECRET_KEY||'';
 const signing=process.env.STRIPE_WEBHOOK_SECRET||'';
 const dbKey=process.env.SUPABASE_SECRET_KEY||'';
 const orders=createOrderStore({url:db,key:dbKey});
+const liveOrders=createOrderStore({url:db,key:dbKey,live:true});
+const liveKey=process.env.STRIPE_LIVE_SECRET_KEY||'';
+const liveSigning=process.env.STRIPE_LIVE_WEBHOOK_SECRET||'';
+// Hard launch lock until end-to-end verification and explicit activation.
+const liveLaunchApproved=false;
+const liveEnabled=()=>liveLaunchApproved&&paymentReadiness().ready&&process.env.LIVE_PAYMENTS_ENABLED==='true';
 const mockupCache=new Map();
 const origin=process.env.STORE_ORIGIN||'http://localhost:3000';
 async function colorImages(local){const id=local.id;
@@ -26,6 +33,11 @@ http.createServer(async(req,res)=>{
 const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data))};
 try{
 if(req.method==='GET'&&files[new URL(req.url,'http://localhost').pathname]){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(await readFile(new URL(files[new URL(req.url,'http://localhost').pathname],import.meta.url)))}
+if(req.method==='POST'&&req.url==='/api/stripe/live-webhook'){
+if(!liveEnabled()||process.env.FULFILLMENT_ENABLED!=='true')return json(503,{error:'Live fulfillment disabled'});
+const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>1048576)return json(413,{error:'Too large'});chunks.push(chunk)}
+try{const result=await processLivePayment({raw:Buffer.concat(chunks),signature:req.headers['stripe-signature'],secret:liveSigning,orders:liveOrders,client:createPrintify(),enabled:true,fetchSession:async id=>{const response=await fetch('https://api.stripe.com/v1/checkout/sessions/'+encodeURIComponent(id)+'?expand%5B%5D=shipping_cost.shipping_rate',{headers:{Authorization:'Bearer '+liveKey},signal:AbortSignal.timeout(10000)});if(!response.ok)throw Error('Session unavailable');return response.json()}});console.info('Live fulfillment status: '+result.status);return json(200,{received:true})}catch{console.error('Live payment processing requires review');return json(503,{error:'Retry later'})}
+}
 if(req.method==='POST'&&req.url==='/api/stripe/webhook'){
 if(!signing||!dbKey)return json(503,{error:'Webhook not configured'});
 const chunks=[];let length=0;for await(const chunk of req){length+=chunk.length;if(length>1048576)return json(413,{error:'Too large'});chunks.push(chunk)}
