@@ -27,7 +27,7 @@ if(!/^cs_test_[A-Za-z0-9]{10,200}$/.test(id))return json(400,{error:'Invalid ses
 if(!key.startsWith('sk_test_'))return json(503,{error:'Checkout unavailable'});
 try{const r=await fetch('https://api.stripe.com/v1/checkout/sessions/'+encodeURIComponent(id),{headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(10000)});const d=await r.json();if(!r.ok||d.metadata?.store!=='grungeforlife'||d.livemode!==false||d.id!==id)return json(404,{error:'Order unavailable'});if(d.payment_status!=='paid'||d.status!=='complete'||!Number.isSafeInteger(d.amount_total)||d.currency!=='usd')return json(200,{paid:false});return json(200,{paid:true,reference:id.slice(-12),total_cents:d.amount_total})}catch{return json(503,{error:'Verification unavailable'})}
 }
-if(req.method==='GET'&&['/api/admin/printify/shops','/api/admin/printify/products'].includes(new URL(req.url,'http://localhost').pathname)){
+if((req.method==='GET'&&['/api/admin/printify/shops','/api/admin/printify/products'].includes(new URL(req.url,'http://localhost').pathname))||(req.method==='POST'&&req.url==='/api/admin/printify/import')){
 const auth=req.headers.authorization||'';
 if(!/^Bearer [A-Za-z0-9._-]+$/.test(auth))return json(401,{error:'Sign in required'});
 try{
@@ -35,6 +35,19 @@ const check=await fetch(db+'/rest/v1/store_admins?select=user_id',{headers:{apik
 if(!check.ok)return json(403,{error:'Admin permission required'});
 const rows=await check.json();if(!Array.isArray(rows)||rows.length!==1)return json(403,{error:'Admin permission required'});
 const client=createPrintify();
+if(req.method==='POST'){
+if(!dbKey)return json(503,{error:'Database unavailable'});
+let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>4096)return json(413,{error:'Too large'})}
+const {id,page}=JSON.parse(raw);if(typeof id!=='string'||!/^\w{1,80}$/.test(id)||!Number.isSafeInteger(page)||page<1||page>1000)return json(400,{error:'Invalid product'});
+const result=await client.products('28086330',page);const p=result.data.find(x=>x.id===id);if(!p)return json(404,{error:'Product not found'});
+const variants=(p.variants||[]).filter(v=>v.is_enabled&&v.is_available!==false);if(!variants.length||variants.some(v=>!Number.isSafeInteger(v.price)||v.price<=0))return json(400,{error:'No valid variants'});
+const rows=variants.map(v=>{const parts=String(v.title).split(' / ');return {external_id:String(v.id),color:parts[0],size:parts[1]||'One size'}});
+if(new Set(rows.map(v=>JSON.stringify([v.color,v.size]))).size!==rows.length)return json(400,{error:'Ambiguous variant options'});
+const image=(p.images||[]).find(i=>i.is_default)||(p.images||[])[0];
+const response=await fetch(db+'/rest/v1/rpc/import_printify_product',{method:'POST',headers:{apikey:dbKey,'Content-Type':'application/json'},body:JSON.stringify({pid:'printify-'+id,pname:p.title,price:Math.max(...variants.map(v=>v.price)),image:image?.src||null,options:rows}),signal:AbortSignal.timeout(15000)});
+if(!response.ok)return json(409,{error:'Import failed or product already imported'});
+return json(200,{imported:true,variants:rows.length});
+}
 if(new URL(req.url,'http://localhost').pathname==='/api/admin/printify/products'){
 const page=Number(new URL(req.url,'http://localhost').searchParams.get('page')||1);if(!Number.isSafeInteger(page)||page<1||page>1000)return json(400,{error:'Invalid page'});
 const result=await client.products('28086330',page);if(!Array.isArray(result.data))throw Error('Invalid product response');
